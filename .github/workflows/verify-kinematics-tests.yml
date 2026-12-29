@@ -1,0 +1,20 @@
+name: Check kinematics tests on macOS Intel
+on:
+  push:
+    branches: [ci/kinematics-mac-intel]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5df81bae912415818884ebe00f8864cb55d59c6a
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Run the complete unit project
+        run: dotnet test Kinovea.Tests.Unit/Kinovea.Tests.Unit.csproj -c Release --logger "console;verbosity=normal"
