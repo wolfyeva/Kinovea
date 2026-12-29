@@ -1,0 +1,41 @@
+name: Verify kinematics unit project
+on:
+  push:
+    branches: [ci/verify-kinematics-tests]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5df81bae912415818884ebe00f8864cb55d59c6a
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Run the complete unit project
+        run: dotnet test Kinovea.Tests.Unit/Kinovea.Tests.Unit.csproj -c Release --logger "console;verbosity=normal"
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5df81bae912415818884ebe00f8864cb55d59c6a
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@v2
+      - uses: NuGet/setup-nuget@v2
+      - name: Restore dependencies
+        run: nuget restore Kinovea.VS2019.sln
+      - name: Get FFmpeg
+        shell: pwsh
+        run: ./Refs/get-dependencies.ps1
+      - name: Build Release x64
+        run: msbuild Kinovea.VS2019.sln /p:Platform=x64 /p:Configuration=Release /p:AllowedReferenceRelatedFileExtensions=none /verbosity:minimal
