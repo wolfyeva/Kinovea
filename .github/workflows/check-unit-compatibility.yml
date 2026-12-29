@@ -1,0 +1,44 @@
+name: Check compatibility with the plane placement tests
+on:
+  push:
+    branches: [ci/verify-kinematics-tests]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5df81bae912415818884ebe00f8864cb55d59c6a
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Simulate both changes on the disposable runner only
+        shell: bash
+        run: |
+          other=0a24a7719dd1867f75063d102bb535f972d43d56
+          project=Kinovea.Tests.Unit/Kinovea.Tests.Unit.csproj
+          git cat-file -e "$other^{commit}"
+          if ! git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff "$other"; then
+            [[ "$(git diff --name-only --diff-filter=U)" == "$project" ]] || exit 1
+            echo "The two patches touch adjacent source links. Retaining all three for this check."
+            git show "HEAD:$project" > "$project"
+            python - <<'PY'
+          from pathlib import Path
+          from subprocess import check_output
+          p = Path("Kinovea.Tests.Unit/Kinovea.Tests.Unit.csproj")
+          src = check_output(["git", "show", "0a24a7719dd1867f75063d102bb535f972d43d56:" + str(p)], text=True)
+          plane, = [line for line in src.splitlines() if 'Compile Include=' in line and 'PlanePlacement.cs' in line]
+          text = p.read_text()
+          anchor = '    <Compile Include='
+          assert 'KinematicsPanel.TrackSelection.cs' in text and 'KinematicsTimeline.cs' in text
+          p.write_text(text.replace(anchor, plane + '\n' + anchor, 1))
+          PY
+            git add "$project"
+          fi
+          git diff --cached --name-only
+          dotnet test "$project" -c Release --logger "console;verbosity=normal"
