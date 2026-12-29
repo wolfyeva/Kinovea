@@ -1,0 +1,21 @@
+name: Check calibration plane
+on:
+  push:
+    branches: [ci/verify-plane-placement]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 7aa3b4fbdee1787ce83cad3d70a007d526d834d1
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Check upstream unit project before changes
+        run: dotnet test Kinovea.Tests.Unit/Kinovea.Tests.Unit.csproj -c Release
