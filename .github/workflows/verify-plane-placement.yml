@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: d80c47eb7d329c7132d6e8938ca26ea7dab29d8c
+          ref: 0a24a7719dd1867f75063d102bb535f972d43d56
           fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-dotnet@v5
@@ -37,3 +37,66 @@ jobs:
       - name: Build Release x64
         if: success() || failure()
         run: msbuild Kinovea.VS2019.sln /p:Platform=x64 /p:Configuration=Release /p:AllowedReferenceRelatedFileExtensions=none /verbosity:minimal
+      - name: Verify built player geometry with real Plane and Grid tools
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'VerifyPlane.cs'
+          @'
+          using System;
+          using System.Drawing;
+          using System.IO;
+          using System.Reflection;
+          using Kinovea.ScreenManager;
+          class VerifyPlane
+          {
+              [STAThread]
+              public static void Main(string[] args)
+              {
+                  var size = new Size(1280, 720);
+                  var transform = new ImageTransform(size);
+                  transform.Zoom = 2;
+                  transform.UpdateZoomWindow(new Point(640, 360), true);
+                  var points = new[] { new PointF(500, 270), new PointF(710, 290),
+                                       new PointF(770, 440), new PointF(450, 460) };
+                  var placement = typeof(DrawingPlane).Assembly.GetType("Kinovea.ScreenManager.PlanePlacement", true);
+                  var input = Activator.CreateInstance(placement, true);
+                  PointF[] result = null;
+                  for (int i = 0; i < 4; i++)
+                  {
+                      if (i == 2)
+                          transform.MoveZoomWindow(50, 20, true);
+                      Point viewport = transform.Transform(points[i]);
+                      PointF image = transform.Untransform(viewport);
+                      result = (PointF[])placement.GetMethod("Add").Invoke(input, new object[] { image, 7L });
+                      if ((i == 3) != (result != null))
+                          throw new Exception("Wrong commit time");
+                  }
+                  var planeTool = DrawingTool.CreateFromFile(Path.Combine(args[0], "plane.xml"));
+                  var gridTool = DrawingTool.CreateFromFile(Path.Combine(args[0], "grid.xml"));
+                  ToolManager.Tools.Add("Plane", planeTool);
+                  ToolManager.Tools.Add("Grid", gridTool);
+                  var plane = (DrawingPlane)planeTool.GetNewDrawing(points[3], 7, 40.0, transform);
+                  typeof(DrawingPlane).GetMethod("InitializeCorners", BindingFlags.NonPublic | BindingFlags.Instance)
+                      .Invoke(plane, new object[] { result });
+                  plane.Scale(size);
+                  plane.Scale(size);
+                  var tracked = plane.GetTrackablePoints();
+                  for (int i = 0; i < 4; i++)
+                      if (plane.QuadImage[i] != points[i] || tracked[i.ToString()] != points[i])
+                          throw new Exception("Unexpected coordinates for corner " + i);
+                  Console.WriteLine("Smoke: 4 clicks, zoom, pan, repeated Scale and tracking coordinates passed.");
+                  var grid = (DrawingPlane)gridTool.GetNewDrawing(PointF.Empty, 7, 40.0, transform);
+                  grid.Scale(size);
+                  if (!grid.QuadImage.IsAxisAlignedRectangle || grid.QuadImage.A != new PointF(256, 144))
+                      throw new Exception("Flat grid defaults changed");
+                  Console.WriteLine("Smoke: the flat Grid keeps the original one-click rectangle.");
+              }
+          }
+          '@ | Set-Content -LiteralPath $source
+          $tools = (Resolve-Path -LiteralPath 'Tools/DrawingTools/Standard').Path
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          Set-Location -LiteralPath 'Kinovea/bin/x64/Release'
+          $references = @('/r:Kinovea.ScreenManager.dll', '/r:Kinovea.Services.dll', '/r:Kinovea.Video.dll')
+          & $compiler /nologo /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll @references /out:VerifyPlane.exe $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./VerifyPlane.exe $tools
