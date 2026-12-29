@@ -11,11 +11,29 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 7aa3b4fbdee1787ce83cad3d70a007d526d834d1
+          ref: d80c47eb7d329c7132d6e8938ca26ea7dab29d8c
           fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
-      - name: Check upstream unit project before changes
-        run: dotnet test Kinovea.Tests.Unit/Kinovea.Tests.Unit.csproj -c Release
+      - name: Run plane tests without the two missing upstream kinematics links
+        shell: pwsh
+        run: |
+          $targets = Join-Path $env:RUNNER_TEMP 'PlaneOnly.targets'
+          '<Project><ItemGroup><Compile Remove="..\Kinovea.ScreenManager\Measurement\Kinematics\SpeedTimeline.cs;..\Kinovea.ScreenManager\Measurement\Kinematics\KinematicsTrackSelection.cs;SpeedTimelineTests.cs;KinematicsTrackSelectionTests.cs" /></ItemGroup></Project>' | Set-Content -LiteralPath $targets -Encoding utf8
+          dotnet test Kinovea.Tests.Unit/Kinovea.Tests.Unit.csproj -c Release "-p:CustomAfterMicrosoftCommonTargets=$targets" --logger "console;verbosity=normal"
+      - uses: microsoft/setup-msbuild@v2
+        if: success() || failure()
+      - uses: NuGet/setup-nuget@v2
+        if: success() || failure()
+      - name: Restore dependencies
+        if: success() || failure()
+        run: nuget restore Kinovea.VS2019.sln
+      - name: Get FFmpeg
+        if: success() || failure()
+        shell: pwsh
+        run: ./Refs/get-dependencies.ps1
+      - name: Build Release x64
+        if: success() || failure()
+        run: msbuild Kinovea.VS2019.sln /p:Platform=x64 /p:Configuration=Release /p:AllowedReferenceRelatedFileExtensions=none /verbosity:minimal
